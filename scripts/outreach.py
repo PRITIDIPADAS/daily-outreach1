@@ -101,6 +101,21 @@ def deduplicate(rows: Iterable[dict[str, str]]) -> tuple[list[dict[str, str]], i
     return kept, duplicates
 
 
+
+def load_local_env(path: Path = ROOT / ".env") -> None:
+    """Load simple KEY=VALUE settings without requiring a third-party package."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        cleaned = line.strip()
+        if not cleaned or cleaned.startswith("#") or "=" not in cleaned:
+            continue
+        key, value = cleaned.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
 def command_stats(args: argparse.Namespace) -> int:
     rows, duplicates = deduplicate(read_contacts(Path(args.csv)))
     suppressed = read_suppression(Path(args.suppression))
@@ -147,6 +162,7 @@ def command_queue(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    load_local_env()
     parser = argparse.ArgumentParser(
         description="Prepare manually reviewed one-to-one academic outreach drafts. No sending capability."
     )

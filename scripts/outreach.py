@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import csv
 import os
-import re
 import sys
 from pathlib import Path
 from typing import Iterable
@@ -14,11 +13,18 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CSV = ROOT / "data" / "contacts.csv"
 SUPPRESSION_FILE = ROOT / "data" / "do_not_contact.txt"
 MAX_REVIEW_QUEUE = 5
-EMAIL_RE = re.compile(r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
 
 def norm_email(value: str) -> str:
     return value.strip().casefold()
+
+
+def valid_email(value: str) -> bool:
+    value = value.strip()
+    if any(char.isspace() for char in value) or value.count("@") != 1:
+        return False
+    local, domain = value.split("@")
+    return bool(local and "." in domain and not domain.startswith(".") and not domain.endswith("."))
 
 
 def read_contacts(path: Path = DEFAULT_CSV) -> list[dict[str, str]]:
@@ -34,7 +40,7 @@ def read_contacts(path: Path = DEFAULT_CSV) -> list[dict[str, str]]:
         missing = required - set(reader.fieldnames or [])
         if missing:
             raise ValueError("Missing required CSV columns: " + ", ".join(sorted(missing)))
-        return [{k: (v or "").strip() for k, v in row.items()} for row in reader]
+        return [{key: (value or "").strip() for key, value in row.items()} for row in reader]
 
 
 def read_suppression(path: Path = SUPPRESSION_FILE) -> set[str]:
@@ -48,7 +54,7 @@ def read_suppression(path: Path = SUPPRESSION_FILE) -> set[str]:
 
 def eligible(row: dict[str, str], suppressed: set[str]) -> bool:
     return (
-        bool(EMAIL_RE.fullmatch(row.get("email", "")))
+        valid_email(row.get("email", ""))
         and norm_email(row.get("email", "")) not in suppressed
         and row.get("status", "new").casefold() == "new"
         and row.get("selected", "no").casefold() == "yes"
@@ -96,13 +102,13 @@ def deduplicate(rows: Iterable[dict[str, str]]) -> tuple[list[dict[str, str]], i
 
 
 def command_stats(args: argparse.Namespace) -> int:
-    rows, duplicate_count = deduplicate(read_contacts(Path(args.csv)))
+    rows, duplicates = deduplicate(read_contacts(Path(args.csv)))
     suppressed = read_suppression(Path(args.suppression))
-    print(f"Rows read: {len(rows) + duplicate_count}")
+    print(f"Rows read: {len(rows) + duplicates}")
     print(f"Unique email addresses: {len(rows)}")
-    print(f"Duplicate rows ignored: {duplicate_count}")
-    print(f"Suppressed addresses: {sum(norm_email(r.get('email', '')) in suppressed for r in rows)}")
-    print(f"Selected and research-checked previews available: {sum(eligible(r, suppressed) for r in rows)}")
+    print(f"Duplicate rows ignored: {duplicates}")
+    print(f"Suppressed addresses: {sum(norm_email(row.get('email', '')) in suppressed for row in rows)}")
+    print(f"Selected and research-checked previews available: {sum(eligible(row, suppressed) for row in rows)}")
     print("Email sent by this program: 0 (sending is not implemented)")
     return 0
 
@@ -111,7 +117,7 @@ def command_preview(args: argparse.Namespace) -> int:
     rows = read_contacts(Path(args.csv))
     suppressed = read_suppression(Path(args.suppression))
     target = norm_email(args.email)
-    matches = [r for r in rows if norm_email(r.get("email", "")) == target]
+    matches = [row for row in rows if norm_email(row.get("email", "")) == target]
     if not matches:
         print("No matching contact in the local CSV.", file=sys.stderr)
         return 2
@@ -131,7 +137,7 @@ def command_queue(args: argparse.Namespace) -> int:
         return 2
     rows, _ = deduplicate(read_contacts(Path(args.csv)))
     suppressed = read_suppression(Path(args.suppression))
-    ready = [r for r in rows if eligible(r, suppressed)][:args.limit]
+    ready = [row for row in rows if eligible(row, suppressed)][:args.limit]
     for index, row in enumerate(ready, 1):
         print(f"\n{'=' * 14} PREVIEW {index}/{len(ready)} {'=' * 14}\n")
         print(render(row, args.cv_link or os.environ.get("CV_LINK", "")))
@@ -145,7 +151,7 @@ def main() -> int:
         description="Prepare manually reviewed one-to-one academic outreach drafts. No sending capability."
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, func in (("stats", command_stats), ("preview", command_preview), ("queue", command_queue)):
+    for name, function in (("stats", command_stats), ("preview", command_preview), ("queue", command_queue)):
         item = sub.add_parser(name)
         item.add_argument("--csv", default=str(DEFAULT_CSV))
         item.add_argument("--suppression", default=str(SUPPRESSION_FILE))
@@ -155,7 +161,7 @@ def main() -> int:
         elif name == "queue":
             item.add_argument("--limit", type=int, default=5)
             item.add_argument("--cv-link", default="")
-        item.set_defaults(func=func)
+        item.set_defaults(func=function)
     args = parser.parse_args()
     try:
         return args.func(args)

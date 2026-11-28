@@ -1,0 +1,18 @@
+Subject: Research mentorship request from a Bangladeshi student
+
+Dear {salutation} {professor_name},
+
+I came across your faculty profile at {university}, particularly your work in {faculty_interest}. {personalized_sentence} I am Pritidipa Das, and I have completed my Higher Secondary Certificate examinations at Chattogram Government Women's College in Bangladesh. I am a beginner in research, and I would be grateful for the chance to learn under your mentorship.
+
+I have experience with writing, literature searches, reference management, data cleaning and presentations, and I work with CSV files, Excel and Word. I know HTML with basic CSS and JavaScript, and I am improving my Python. I would be happy to begin with background reading, data work or another small task that would be useful to your group.
+
+My CV: {cv_link}
+
+Would you be open to mentoring a beginner, and what would you recommend I prepare first?
+
+Thank you for considering my request.
+
+Pritidipa Das
+Chattogram Government Women's College, Bangladesh
+
+If you would prefer not to receive another message from me, please reply "no" and I will not follow up.

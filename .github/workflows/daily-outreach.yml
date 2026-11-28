@@ -1,0 +1,65 @@
+name: Daily research outreach
+
+on:
+  schedule:
+    # 03:00 UTC is 09:00 in Bangladesh (Asia/Dhaka).
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-research-outreach
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ github.token }}
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install sender dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Send up to 100 eligible messages
+        id: sender
+        continue-on-error: true
+        env:
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_SENDER: ${{ secrets.GMAIL_SENDER }}
+          CV_LINK: ${{ secrets.CV_LINK }}
+        run: python scripts/send_daily.py
+
+      - name: Persist encrypted sending state
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add private/state.json.enc 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No encrypted state changes to commit."
+          else
+            git commit -m "Update encrypted outreach state"
+            git pull --rebase origin "$GITHUB_REF_NAME"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
+
+      - name: Mark run failed if sender stopped
+        if: steps.sender.outcome == 'failure'
+        run: |
+          echo "The sender stopped. Check the preceding log; no retry or follow-up was initiated."
+          exit 1

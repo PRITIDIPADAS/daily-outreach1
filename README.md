@@ -29,7 +29,7 @@ Requires Python 3.11 or newer. No third-party packages are needed.
     cp .env.example .env
     # Add your CV link to .env locally.
 
-    python scripts/outreach.py import "/path/to/faculty_research_paper_topics_2962 (1).md" --record-id 0003 --record-id 0016
+    python scripts/import_selected.py "/path/to/faculty_research_paper_topics_2962 (1).md" --record-id 0003 --record-id 0016
     python scripts/outreach.py stats
 
 Each import is limited to five chosen record IDs. Imported records start with selected=no and research_checked=no. Open data/contacts.csv, verify the professor's current official faculty page and research, then change both fields to yes only when the record is accurate and worth contacting.

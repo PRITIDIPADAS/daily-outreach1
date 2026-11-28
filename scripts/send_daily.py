@@ -116,7 +116,7 @@ def approved(row: dict[str, str], suppressed: set[str], blocked: set[str]) -> bo
 
 
 def make_gmail_service():
-    required_env = ["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN", "GMAIL_SENDER"]
+    required_env = ["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN", "GMAIL_SENDER", "CV_LINK"]
     missing = [name for name in required_env if not os.environ.get(name, "").strip()]
     if missing:
         raise RuntimeError("Missing GitHub Actions secrets: " + ", ".join(missing))

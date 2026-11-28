@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import up to five explicitly chosen faculty records into a private local CSV."""
+"""Import selected faculty records into a private local CSV."""
 from __future__ import annotations
 
 import argparse
@@ -9,12 +9,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "data" / "contacts.csv"
-MAX_RECORDS = 5
+MAX_RECORDS = 10000
 FIELDS = [
     "record_id", "professor_name", "email", "title", "major", "university",
     "faculty_interest", "paper_title", "paper_topic", "publication_status",
     "personalization_source", "source_url", "research_checked", "selected",
-    "status", "last_contacted", "notes",
+    "permission_checked", "permission_source_url", "status", "last_contacted", "notes",
 ]
 
 
@@ -54,9 +54,11 @@ def parse_markdown(path: Path) -> dict[str, dict[str, str]]:
             "source_url": source_url,
             "research_checked": "no",
             "selected": "no",
+            "permission_checked": "no",
+            "permission_source_url": "",
             "status": "new",
             "last_contacted": "",
-            "notes": "Imported from the paper-topic directory. Confirm identity, affiliation and research details before selecting.",
+            "notes": "Imported from the source document. Confirm current identity, affiliation, research and contact invitation before selecting.",
         }
 
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -109,9 +111,9 @@ def append_selected(source: Path, record_ids: list[str], output: Path = OUTPUT) 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Import up to five individually chosen records. This does not send email."
+        description="Import up to 10,000 records. Imported records remain unselected and unverified."
     )
-    parser.add_argument("source", help="Path to the source Markdown file, kept locally")
+    parser.add_argument("source", help="Path to source Markdown, kept locally")
     parser.add_argument("--record-id", action="append", required=True)
     parser.add_argument("--output", default=str(OUTPUT))
     args = parser.parse_args()
@@ -120,10 +122,11 @@ def main() -> int:
     except (OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
-    print(f"Added {added} selected record(s).")
+    print(f"Added {added} record(s).")
     if skipped:
         print("Already present, skipped: " + ", ".join(skipped))
-    print("Records start unselected and unverified. Check current faculty pages before reviewing drafts.")
+    print("All imported records start with selected=no, research_checked=no and permission_checked=no.")
+    print("Verify current faculty details and an official invitation/enquiry source before changing these fields.")
     print("No email was sent.")
     return 0
 

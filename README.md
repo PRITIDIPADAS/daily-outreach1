@@ -114,3 +114,9 @@ The CSV includes record_id, professor_name, email, title, major, university, fac
 - The code checks the URLs and review flags you provide; it cannot independently determine whether a page truly invites enquiries. You must read the page before setting permission_checked=yes.
 - GitHub Actions schedules can start late. The Gmail Sent search enforces the rolling 24-hour maximum even if you manually trigger a run.
 - The workflow stops on Gmail/API errors rather than trying to bypass account limits.
+
+### Gmail OAuth caveat
+
+This sender requests Gmail send access plus read-only Gmail access so it can check Sent for previously contacted addresses and enforce the rolling 24-hour limit. The code only queries Sent, but the read-only OAuth scope itself can grant broader mailbox read access. Use a dedicated outreach Gmail account rather than an inbox containing private personal mail. Google classifies gmail.send as sensitive and gmail.readonly as restricted. Google's current OAuth documentation also says an external app left in Testing issues Gmail-scope refresh tokens that expire after 7 days; for uninterrupted scheduling, check the current production/verification requirements or expect to re-authorize weekly. Personal-use exceptions may apply to an app used only by its owner.
+
+Official Google documentation: https://developers.google.com/workspace/gmail/api/auth/scopes and https://developers.google.com/identity/protocols/oauth2#expiration

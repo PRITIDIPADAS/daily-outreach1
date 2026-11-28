@@ -1,59 +1,116 @@
 # Daily Research Outreach
 
-A local, review-first helper for preparing individual academic research enquiries.
+A GitHub Actions workflow for sending individually personalized academic research enquiries to faculty members whose official pages or direct communications explicitly welcome relevant student/research enquiries.
 
-## Operating boundary
+The scheduled sender is off until you add the required encrypted contacts file and GitHub Actions secrets.
 
-This project prepares drafts only. It does not connect to Gmail, send email, store mail passwords, or run unattended campaigns. It has no SMTP/Gmail sender and no scheduled sending workflow. A person must check and send each message manually.
+## Sending rules
 
-It is not a bulk cold-email tool. The local review queue is capped at five contacts at a time.
+- At most 100 messages in any rolling 24-hour window, checked against Gmail's Sent folder.
+- Runs daily at 09:00 Bangladesh time (03:00 UTC), subject to GitHub Actions scheduling delays.
+- Waits 15 seconds between successful sends.
+- Sends at most one message to a recipient for the lifetime of the encrypted send history.
+- Checks the Gmail Sent folder before sending, so a previous manual message or an interrupted earlier run also prevents a repeat.
+- Requires selected=yes, research_checked=yes, permission_checked=yes, and valid HTTPS URLs for both the current faculty profile and the page showing the contact invitation.
+- Skips duplicates, invalid addresses, non-new records, and addresses on the do-not-contact list.
+- Never sends follow-ups. A reply, no reply, or decline does not trigger another message.
 
-## What it does
+A public faculty email address by itself is not proof that unsolicited mentorship enquiries are welcome. Set permission_checked=yes only when the linked official page explicitly invites prospective students, research enquiries, or comparable contact, or when the professor has directly agreed to be contacted. Put that evidence page in permission_source_url.
 
-- Imports no more than five explicitly chosen record IDs from your local faculty Markdown file at a time.
-- Creates a private local CSV with name, email, role, major/programme, university, faculty interest, and source publication details.
-- Starts each imported record as unselected and unverified.
-- Requires a manual research check and deliberate selection before showing a draft.
-- Removes duplicate addresses from the review queue and respects the local do-not-contact list.
-- Personalizes a plain-text draft for one professor at a time.
-- Keeps source contact lists, generated CSVs, personal CV links, and drafts out of Git.
+## 1. Prepare the local contact file
 
-## Privacy
+Use Python 3.11 or newer. Install dependencies:
 
-This GitHub repository is public. Do not commit contact lists, personal notes, CV URLs, Gmail credentials, or drafts. The real data/contacts.csv is ignored by Git. Keep the original faculty directory on your computer and import only a handful of records you have personally chosen.
+    python -m pip install -r requirements.txt
 
-## Quick start
+Copy the example schema if starting a new list:
 
-Requires Python 3.11 or newer. No third-party packages are needed.
+    cp data/contacts.example.csv data/contacts.csv
 
-    cp .env.example .env
-    # Add your CV link to .env locally.
+Or import selected records from your local faculty Markdown file:
 
-    python scripts/import_selected.py "/path/to/faculty_research_paper_topics_2962 (1).md" --record-id 0003 --record-id 0016
-    python scripts/outreach.py stats
+    python scripts/import_selected.py "/path/to/faculty_directory.md" --record-id 0001 --record-id 0002
 
-Each import is limited to five chosen record IDs. Imported records start with selected=no and research_checked=no. Open data/contacts.csv, verify the professor's current official faculty page and research, then change both fields to yes only when the record is accurate and worth contacting.
+The importer supports up to 10,000 selected IDs in one run. Imported rows always start with selected=no, research_checked=no, and permission_checked=no.
 
-To render one message:
+For each record, check the professor's current official profile and research. Then check whether the professor or institution explicitly welcomes relevant enquiries. Fill:
+
+- source_url: HTTPS link to the current official faculty profile.
+- research_checked: yes only after checking current affiliation and research.
+- permission_checked: yes only after checking an invitation or direct permission to contact.
+- permission_source_url: HTTPS link to the invitation/enquiry guidance.
+- selected: yes only for a contact you have deliberately chosen.
+
+Keep status as new for a first contact. Do not add someone who has declined or opted out.
+
+## 2. Encrypt contacts before pushing
+
+Generate a Fernet encryption key:
+
+    python scripts/encrypt_data.py --generate-key
+
+Copy the printed key into a GitHub Actions repository secret named DATA_ENCRYPTION_KEY. Do not put the key in the repository.
+
+Set the same key locally and encrypt the contact files. On Windows PowerShell:
+
+    $env:DATA_ENCRYPTION_KEY="PASTE_THE_KEY_HERE"
+    python scripts/encrypt_data.py
+
+On macOS/Linux:
+
+    export DATA_ENCRYPTION_KEY="PASTE_THE_KEY_HERE"
+    python scripts/encrypt_data.py
+
+The command creates private/contacts.csv.enc and, if present, private/do_not_contact.txt.enc. The plaintext data/contacts.csv and data/do_not_contact.txt remain local and are ignored by Git. Commit and push only the .enc files.
+
+To suppress an address, add it to the local data/do_not_contact.txt (one address per line), then rerun the encryption command and push the updated encrypted file.
+
+## 3. Configure Gmail OAuth
+
+Create a Google Cloud project, enable the Gmail API, and create an OAuth Desktop app client for the Google account you intend to send from. Download its client JSON locally. Do not commit that file.
+
+Install the dependencies, then run:
+
+    python scripts/authorize_gmail.py client_secret.json
+
+Complete Google's sign-in and consent flow. The script prints the OAuth values and saves a local .gmail-token.json file. Add these as GitHub Actions repository secrets:
+
+- GMAIL_CLIENT_ID
+- GMAIL_CLIENT_SECRET
+- GMAIL_REFRESH_TOKEN
+- GMAIL_SENDER — the exact Gmail address authorized above.
+- CV_LINK — your CV URL.
+- DATA_ENCRYPTION_KEY — generated in step 2.
+
+Never paste credentials into code, CSV files, issues, or commit messages. OAuth consent-screen settings and account policies are controlled by Google; keep the account authorized and check the workflow after the first test run.
+
+## 4. Enable the schedule
+
+Push the encrypted files and workflow to the repository's default branch. In GitHub, open Actions and enable workflows if prompted. The daily workflow runs at 09:00 Bangladesh time. You can also use Run workflow to test it; the same rolling 24-hour cap still applies.
+
+The workflow commits only the updated encrypted send ledger. It never commits plaintext contact data, credentials, or generated message bodies.
+
+## 5. Local preview and tests
+
+To preview one eligible message locally:
 
     python scripts/outreach.py preview --email professor@example.edu
 
-The preview is printed to your terminal only. It is not sent. Review the wording and the research details before manually sending it from your own mail client.
+To see counts:
 
-## CSV
+    python scripts/outreach.py stats
 
-The local CSV has these columns:
-
-record_id, professor_name, email, title, major, university, faculty_interest, paper_title, paper_topic, publication_status, personalization_source, source_url, research_checked, selected, status, last_contacted, notes.
-
-The source Markdown says many publication records were not individually verified. The tool does not treat an academic area as proof of a specific paper. It only uses a paper topic in the personalized sentence when you explicitly mark its source as verified.
-
-## Opt-outs and suppression
-
-Keep declined or opt-out addresses in data/do_not_contact.txt, one address per line. The preview tool will refuse suppressed addresses. Do not contact someone again after they decline or ask not to receive follow-ups.
-
-## Checks
+Run unit tests:
 
     python -m unittest discover -s tests -v
 
-GitHub Actions runs tests only. It does not access Gmail or send messages.
+## Data columns
+
+The CSV includes record_id, professor_name, email, title, major, university, faculty_interest, optional publication fields, source_url, research_checked, selected, permission_checked, permission_source_url, status, last_contacted, and notes.
+
+## Important limitations
+
+- This repository does not contain your real contact list, encryption key, Gmail OAuth credentials, or CV link.
+- The code checks the URLs and review flags you provide; it cannot independently determine whether a page truly invites enquiries. You must read the page before setting permission_checked=yes.
+- GitHub Actions schedules can start late. The Gmail Sent search enforces the rolling 24-hour maximum even if you manually trigger a run.
+- The workflow stops on Gmail/API errors rather than trying to bypass account limits.

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import re
 import sys
 from pathlib import Path
 
@@ -20,31 +19,27 @@ FIELDS = [
 
 
 def parse_markdown(path: Path) -> dict[str, dict[str, str]]:
-    text = path.read_text(encoding="utf-8")
-    parts = re.split(r"(?m)^###\\s+(\\d{4})\\.\\s+(.+?)\\s*$", text)
     records: dict[str, dict[str, str]] = {}
-    for index in range(1, len(parts), 3):
-        if index + 2 >= len(parts):
-            break
-        record_id, name, body = parts[index], parts[index + 1].strip(), parts[index + 2]
-        values = {
-            label.strip(): raw.strip()
-            for label, raw in re.findall(r"(?m)^\\*\\*([^*]+):\\*\\*\\s*(.*?)\\s*$", body)
-        }
-        email = values.get("Email", "").strip().lower()
-        if not email:
-            continue
+    current_id = ""
+    current_name = ""
+    values: dict[str, str] = {}
+
+    def save_record() -> None:
+        if not current_id or not values.get("Email"):
+            return
         check = values.get("Publication check", "")
-        status = "identified" if "identified" in check.casefold() else "not individually verified"
-        source_field = values.get(
+        publication_status = "identified" if "identified" in check.casefold() else "not individually verified"
+        source_line = values.get(
             "Publication or faculty research source",
             values.get("Faculty directory source to check next", values.get("Faculty directory source", "")),
         )
-        source_match = re.search(r"\\((https?://[^)]+)\\)", source_field)
-        records[record_id] = {
-            "record_id": record_id,
-            "professor_name": name,
-            "email": email,
+        source_url = ""
+        if "](" in source_line and source_line.endswith(")"):
+            source_url = source_line.rsplit("](", 1)[1][:-1]
+        records[current_id] = {
+            "record_id": current_id,
+            "professor_name": current_name,
+            "email": values.get("Email", "").strip().lower(),
             "title": values.get("Listed role", ""),
             "major": values.get("Department or programme", ""),
             "university": values.get("Institution", ""),
@@ -54,15 +49,30 @@ def parse_markdown(path: Path) -> dict[str, dict[str, str]]:
             ),
             "paper_title": values.get("Paper title", values.get("Publication title", "")),
             "paper_topic": values.get("Paper topic", ""),
-            "publication_status": status,
+            "publication_status": publication_status,
             "personalization_source": "source document only; verify current faculty page before use",
-            "source_url": source_match.group(1) if source_match else "",
+            "source_url": source_url,
             "research_checked": "no",
             "selected": "no",
             "status": "new",
             "last_contacted": "",
             "notes": "Imported from the paper-topic directory. Confirm identity, affiliation and research details before selecting.",
         }
+
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("### "):
+            save_record()
+            heading = line[4:].strip()
+            if len(heading) >= 6 and heading[:4].isdigit() and heading[4:6] == ". ":
+                current_id = heading[:4]
+                current_name = heading[6:].strip()
+                values = {}
+            else:
+                current_id, current_name, values = "", "", {}
+        elif current_id and line.startswith("**") and ":**" in line:
+            label, value = line[2:].split(":**", 1)
+            values[label.strip()] = value.strip()
+    save_record()
     return records
 
 
@@ -72,7 +82,7 @@ def append_selected(source: Path, record_ids: list[str], output: Path = OUTPUT) 
     if len(record_ids) > MAX_RECORDS:
         raise ValueError(f"Select no more than {MAX_RECORDS} records at a time.")
     available = parse_markdown(source)
-    missing = [rid for rid in record_ids if rid not in available]
+    missing = [record_id for record_id in record_ids if record_id not in available]
     if missing:
         raise ValueError("Record IDs not found: " + ", ".join(missing))
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -82,8 +92,8 @@ def append_selected(source: Path, record_ids: list[str], output: Path = OUTPUT) 
             existing = list(csv.DictReader(handle))
     seen = {row.get("email", "").strip().casefold() for row in existing}
     added, skipped = 0, []
-    for rid in record_ids:
-        row = available[rid]
+    for record_id in record_ids:
+        row = available[record_id]
         if row["email"] in seen:
             skipped.append(row["email"])
             continue

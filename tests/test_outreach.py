@@ -12,10 +12,18 @@ from import_selected import append_selected
 class OutreachTests(unittest.TestCase):
     def row(self, **extra):
         base = {
-            "record_id": "x1", "professor_name": "A Professor", "email": "prof@example.edu",
-            "title": "Professor", "major": "Biomedical Engineering", "university": "Example University",
-            "faculty_interest": "low-cost biosensors", "paper_topic": "", "personalization_source": "faculty profile",
-            "research_checked": "yes", "selected": "yes", "status": "new", "last_contacted": "", "notes": ""
+            "record_id": "x1",
+            "professor_name": "A Professor",
+            "email": "prof@example.edu",
+            "title": "Professor",
+            "major": "Biomedical Engineering",
+            "university": "Example University",
+            "faculty_interest": "low-cost biosensors",
+            "paper_topic": "",
+            "personalization_source": "faculty profile",
+            "research_checked": "yes",
+            "selected": "yes",
+            "status": "new",
         }
         base.update(extra)
         return base
@@ -29,8 +37,14 @@ class OutreachTests(unittest.TestCase):
     def test_unselected_contact_is_not_eligible(self):
         self.assertFalse(outreach.eligible(self.row(selected="no"), set()))
 
+    def test_bad_email_is_not_eligible(self):
+        self.assertFalse(outreach.eligible(self.row(email="bad address"), set()))
+
     def test_duplicate_emails_are_removed(self):
-        rows, count = outreach.deduplicate([self.row(), self.row(record_id="x2", email="PROF@example.edu")])
+        rows, count = outreach.deduplicate([
+            self.row(),
+            self.row(record_id="x2", email="PROF@example.edu"),
+        ])
         self.assertEqual(len(rows), 1)
         self.assertEqual(count, 1)
 
@@ -42,7 +56,10 @@ class OutreachTests(unittest.TestCase):
         self.assertIn('please reply "no"', body)
 
     def test_verified_topic_only_when_source_marked_verified(self):
-        row = self.row(paper_topic="wearable optical sensors", personalization_source="verified paper")
+        row = self.row(
+            paper_topic="wearable optical sensors",
+            personalization_source="verified paper",
+        )
         self.assertIn("wearable optical sensors", outreach.personalization(row))
         row["personalization_source"] = "faculty profile"
         self.assertNotIn("wearable optical sensors", outreach.personalization(row))
@@ -51,25 +68,29 @@ class OutreachTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "source.md"
             output = Path(tmp) / "contacts.csv"
-            source.write_text(
-                "### 0001. Test Professor\\n\\n"
-                "**Institution:** Example University\\n"
-                "**Email:** test.prof@example.edu\\n"
-                "**Listed role:** Professor\\n"
-                "**Department or programme:** Mechanical Engineering\\n"
-                "**Academic area in contact source:** Energy systems\\n"
-                "**Publication check:** No individual paper was confidently verified\\n"
-                "**Paper title:** Not verified\\n"
-                "**Paper topic:** Not established from a paper source\\n",
-                encoding="utf-8",
-            )
+            source_text = "\n".join([
+                "### 0001. Test Professor",
+                "",
+                "**Institution:** Example University",
+                "**Email:** test.prof@example.edu",
+                "**Listed role:** Professor",
+                "**Department or programme:** Mechanical Engineering",
+                "**Academic area in contact source:** Energy systems",
+                "**Publication check:** No individual paper was confidently verified",
+                "**Paper title:** Not verified",
+                "**Paper topic:** Not established from a paper source",
+                "",
+                "---",
+            ])
+            source.write_text(source_text, encoding="utf-8")
             added, skipped = append_selected(source, ["0001"], output)
             self.assertEqual((added, skipped), (1, []))
             with output.open(newline="", encoding="utf-8") as handle:
-                row = next(csv.DictReader(handle))
-            self.assertEqual(row["email"], "test.prof@example.edu")
-            self.assertEqual(row["selected"], "no")
-            self.assertEqual(row["research_checked"], "no")
+                imported = next(csv.DictReader(handle))
+            self.assertEqual(imported["email"], "test.prof@example.edu")
+            self.assertEqual(imported["selected"], "no")
+            self.assertEqual(imported["research_checked"], "no")
+            self.assertEqual(imported["university"], "Example University")
 
     def test_importer_rejects_more_than_five_ids(self):
         with tempfile.TemporaryDirectory() as tmp:

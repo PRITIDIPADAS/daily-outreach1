@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import outreach
-from import_selected import append_selected
+from import_selected import append_selected, MAX_RECORDS
 
 
 class OutreachTests(unittest.TestCase):
@@ -21,8 +21,11 @@ class OutreachTests(unittest.TestCase):
             "faculty_interest": "low-cost biosensors",
             "paper_topic": "",
             "personalization_source": "faculty profile",
+            "source_url": "https://example.edu/faculty/a-professor",
             "research_checked": "yes",
             "selected": "yes",
+            "permission_checked": "yes",
+            "permission_source_url": "https://example.edu/prospective-students/research-enquiries",
             "status": "new",
         }
         base.update(extra)
@@ -36,6 +39,15 @@ class OutreachTests(unittest.TestCase):
 
     def test_unselected_contact_is_not_eligible(self):
         self.assertFalse(outreach.eligible(self.row(selected="no"), set()))
+
+    def test_contact_without_invitation_check_is_not_eligible(self):
+        self.assertFalse(outreach.eligible(self.row(permission_checked="no"), set()))
+
+    def test_contact_without_invitation_source_is_not_eligible(self):
+        self.assertFalse(outreach.eligible(self.row(permission_source_url=""), set()))
+
+    def test_non_https_invitation_source_is_not_eligible(self):
+        self.assertFalse(outreach.eligible(self.row(permission_source_url="http://example.edu/contact"), set()))
 
     def test_bad_email_is_not_eligible(self):
         self.assertFalse(outreach.eligible(self.row(email="bad address"), set()))
@@ -90,14 +102,16 @@ class OutreachTests(unittest.TestCase):
             self.assertEqual(imported["email"], "test.prof@example.edu")
             self.assertEqual(imported["selected"], "no")
             self.assertEqual(imported["research_checked"], "no")
+            self.assertEqual(imported["permission_checked"], "no")
+            self.assertEqual(imported["permission_source_url"], "")
             self.assertEqual(imported["university"], "Example University")
 
-    def test_importer_rejects_more_than_five_ids(self):
+    def test_importer_rejects_more_than_supported_records(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "source.md"
             source.write_text("", encoding="utf-8")
             with self.assertRaises(ValueError):
-                append_selected(source, ["0001"] * 6, Path(tmp) / "contacts.csv")
+                append_selected(source, ["0001"] * (MAX_RECORDS + 1), Path(tmp) / "contacts.csv")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare individually reviewed academic outreach previews. This program never sends email."""
+"""Prepare individually reviewed academic outreach previews."""
 from __future__ import annotations
 
 import argparse
@@ -8,6 +8,7 @@ import os
 import sys
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CSV = ROOT / "data" / "contacts.csv"
@@ -27,16 +28,22 @@ def valid_email(value: str) -> bool:
     return bool(local and "." in domain and not domain.startswith(".") and not domain.endswith("."))
 
 
+def valid_https_url(value: str) -> bool:
+    parsed = urlparse(value.strip())
+    return parsed.scheme == "https" and bool(parsed.netloc)
+
+
 def read_contacts(path: Path = DEFAULT_CSV) -> list[dict[str, str]]:
     if not path.exists():
         raise FileNotFoundError(
             f"{path} does not exist. Copy data/contacts.example.csv to data/contacts.csv "
-            "and add only a few individually reviewed contacts."
+            "and add contacts you have personally checked."
         )
     with path.open("r", newline="", encoding="utf-8-sig") as handle:
         reader = csv.DictReader(handle)
         required = {"record_id", "professor_name", "email", "major", "university",
-                    "faculty_interest", "research_checked", "selected", "status"}
+                    "faculty_interest", "research_checked", "permission_checked",
+                    "permission_source_url", "selected", "status"}
         missing = required - set(reader.fieldnames or [])
         if missing:
             raise ValueError("Missing required CSV columns: " + ", ".join(sorted(missing)))
@@ -53,12 +60,16 @@ def read_suppression(path: Path = SUPPRESSION_FILE) -> set[str]:
 
 
 def eligible(row: dict[str, str], suppressed: set[str]) -> bool:
+    email = norm_email(row.get("email", ""))
     return (
-        valid_email(row.get("email", ""))
-        and norm_email(row.get("email", "")) not in suppressed
+        valid_email(email)
+        and email not in suppressed
         and row.get("status", "new").casefold() == "new"
         and row.get("selected", "no").casefold() == "yes"
         and row.get("research_checked", "no").casefold() == "yes"
+        and row.get("permission_checked", "no").casefold() == "yes"
+        and valid_https_url(row.get("source_url", ""))
+        and valid_https_url(row.get("permission_source_url", ""))
         and bool(row.get("professor_name"))
         and bool(row.get("university"))
         and bool(row.get("faculty_interest"))
@@ -101,7 +112,6 @@ def deduplicate(rows: Iterable[dict[str, str]]) -> tuple[list[dict[str, str]], i
     return kept, duplicates
 
 
-
 def load_local_env(path: Path = ROOT / ".env") -> None:
     """Load simple KEY=VALUE settings without requiring a third-party package."""
     if not path.exists():
@@ -116,6 +126,7 @@ def load_local_env(path: Path = ROOT / ".env") -> None:
         if key and key not in os.environ:
             os.environ[key] = value
 
+
 def command_stats(args: argparse.Namespace) -> int:
     rows, duplicates = deduplicate(read_contacts(Path(args.csv)))
     suppressed = read_suppression(Path(args.suppression))
@@ -123,8 +134,8 @@ def command_stats(args: argparse.Namespace) -> int:
     print(f"Unique email addresses: {len(rows)}")
     print(f"Duplicate rows ignored: {duplicates}")
     print(f"Suppressed addresses: {sum(norm_email(row.get('email', '')) in suppressed for row in rows)}")
-    print(f"Selected and research-checked previews available: {sum(eligible(row, suppressed) for row in rows)}")
-    print("Email sent by this program: 0 (sending is not implemented)")
+    print(f"Selected, research-checked and permission-checked previews available: {sum(eligible(row, suppressed) for row in rows)}")
+    print("Email sent by this local preview tool: 0")
     return 0
 
 
@@ -138,7 +149,7 @@ def command_preview(args: argparse.Namespace) -> int:
         return 2
     row = matches[0]
     if not eligible(row, suppressed):
-        print("Not eligible. Check selection, research verification, status, email and suppression list.", file=sys.stderr)
+        print("Not eligible. Check selection, research verification, invitation proof URL, email and suppression list.", file=sys.stderr)
         return 2
     cv_link = args.cv_link or os.environ.get("CV_LINK", "")
     print(render(row, cv_link))
@@ -148,7 +159,7 @@ def command_preview(args: argparse.Namespace) -> int:
 
 def command_queue(args: argparse.Namespace) -> int:
     if not 1 <= args.limit <= MAX_REVIEW_QUEUE:
-        print(f"The review queue is limited to 1 to {MAX_REVIEW_QUEUE} selected records.", file=sys.stderr)
+        print(f"The local preview queue is limited to 1 to {MAX_REVIEW_QUEUE} selected records.", file=sys.stderr)
         return 2
     rows, _ = deduplicate(read_contacts(Path(args.csv)))
     suppressed = read_suppression(Path(args.suppression))
@@ -157,15 +168,13 @@ def command_queue(args: argparse.Namespace) -> int:
         print(f"\n{'=' * 14} PREVIEW {index}/{len(ready)} {'=' * 14}\n")
         print(render(row, args.cv_link or os.environ.get("CV_LINK", "")))
         print(f"Recipient for manual review: {row['email']}")
-    print("\n--- Preview only. This program did not send anything. ---")
+    print("\n--- Preview only. This local command did not send anything. ---")
     return 0
 
 
 def main() -> int:
     load_local_env()
-    parser = argparse.ArgumentParser(
-        description="Prepare manually reviewed one-to-one academic outreach drafts. No sending capability."
-    )
+    parser = argparse.ArgumentParser(description="Prepare reviewed academic outreach previews.")
     sub = parser.add_subparsers(dest="command", required=True)
     for name, function in (("stats", command_stats), ("preview", command_preview), ("queue", command_queue)):
         item = sub.add_parser(name)
